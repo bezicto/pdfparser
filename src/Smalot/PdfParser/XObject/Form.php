@@ -58,27 +58,38 @@ class Form extends Page
             return ' ';
         }
 
-        $uniqueId = $this->getUniqueId();
-        if (isset(PDFObject::$recursionStack[$uniqueId])) {
-            return ' ';
-        }
-
         $hasOwnResources = $this->has('Resources');
         $resourceOwner = ($hasOwnResources || null === $page) ? $this : $page;
+        $cacheable = !str_contains($content, 'Do');
         $cacheKey = $hasOwnResources ? 'self' : (null !== $page ? spl_object_id($page) : 'null');
 
-        if (isset($this->textCache[$cacheKey])) {
+        if ($cacheable && isset($this->textCache[$cacheKey])) {
             return $this->textCache[$cacheKey];
         }
 
-        PDFObject::$recursionStack[$uniqueId] = true;
+        $isTopLevel = 0 === PDFObject::$xobjectDepth;
+        if ($isTopLevel) {
+            PDFObject::$recursionStack = [$this->getUniqueId() => true];
+            if (null !== $page) {
+                PDFObject::$recursionStack[$page->getUniqueId()] = true;
+            }
+            ++PDFObject::$xobjectDepth;
+        }
+
         try {
             $header = new Header([], $this->document);
             $contents = new PDFObject($this->document, $header, $content, $this->config);
-
-            return $this->textCache[$cacheKey] = $contents->getText($resourceOwner);
+            $text = $contents->getText($resourceOwner);
         } finally {
-            unset(PDFObject::$recursionStack[$uniqueId]);
+            if ($isTopLevel) {
+                --PDFObject::$xobjectDepth;
+            }
         }
+
+        if ($cacheable) {
+            $this->textCache[$cacheKey] = $text;
+        }
+
+        return $text;
     }
 }
